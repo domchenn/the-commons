@@ -56,17 +56,21 @@ export default function AddItemModal({ item, nextId, onSave, onClose }: AddItemM
   const aiRequest = useRef<AbortController | null>(null);
   const categoryEdited = useRef(false);
   const quantityEdited = useRef(false);
+  const org = item?.org ?? user?.currentOrg ?? '';
 
   useEffect(() => {
     if (editing) return;
+    setAiAvailable(null);
+    setAiLoading(false);
+    setDraft(null);
+    setAiError('');
+    setAiNotice('');
     const availabilityRequest = new AbortController();
     getNlpAvailability(availabilityRequest.signal)
       .then((available) => { if (!availabilityRequest.signal.aborted) setAiAvailable(available); })
       .catch(() => { if (!availabilityRequest.signal.aborted) setAiAvailable(false); });
     return () => { availabilityRequest.abort(); aiRequest.current?.abort(); };
-  }, [editing]);
-
-  const org = item?.org ?? user?.currentOrg ?? '';
+  }, [editing, org]);
 
   async function handleParse() {
     if (!description.trim() || aiLoading || !aiAvailable) return;

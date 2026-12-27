@@ -55,11 +55,60 @@ Set these non-secret options in the ignored `backend/.env` and restart:
 ```dotenv
 NLP_ENABLED=true
 BEDROCK_REGION=us-east-1
-BEDROCK_MODEL_ID=YOUR_APPROVED_CONVERSE_MODEL_ID
+AWS_REGION=us-east-1
+BEDROCK_MODEL_ID=amazon.nova-micro-v1:0
 ```
 
 Do not put access keys or tokens in the frontend or commit credentials. The
 default `NLP_ENABLED=false` is sufficient to run all mocked tests without AWS.
+
+`BEDROCK_REGION` selects the inference endpoint. `AWS_REGION` also supplies the
+default region for the Java SDK's sign-in credential refresh client when the
+local AWS profile has no `region` setting. A successful CLI command with
+`--region` does not configure that region for the Java process. If NLP reports
+unavailable after login, check both settings and restart the backend.
+
+Nova Micro is the initial low-cost text extraction candidate, not a verified
+quality winner. Confirm the model is available in your account and region before
+enabling. The application itself still defaults to an unset model and disabled NLP.
+
+## Comparing cost and extraction quality
+
+The opt-in evaluation uses the production Bedrock adapter and parser against 50
+synthetic descriptions in `backend/src/test/resources/nlp/extraction-examples.json`.
+It covers all seven categories, omitted details, sharing preferences, written
+numbers, multiple items and instruction-like descriptions. Ordinary test runs
+skip it; it never starts a server or writes inventory records.
+
+After explicitly choosing to incur Bedrock inference charges, run a five-case
+smoke check first with temporary AWS credentials:
+
+```bash
+AWS_PROFILE=the-commons AWS_REGION=us-east-1 ./backend/mvnw -f backend/pom.xml test \
+  -Dtest=BedrockExtractionEvaluationTest -Dcommons.nlp.live=true \
+  -Dcommons.nlp.limit=5 -Dcommons.nlp.model=amazon.nova-micro-v1:0
+```
+
+Omit `-Dcommons.nlp.limit=5` for all 50 cases. Repeat with another approved
+Converse model via `-Dcommons.nlp.model=...`; select its region with
+`-Dcommons.nlp.region=us-east-1`. Model requests are sequential with no automatic
+retries. Provider/access errors stop the run. Expect up to one charged invocation
+per selected case; disabled application configuration does not disable this
+explicitly requested evaluation.
+
+The report includes matched populated-field/rejection checks, failed cases,
+invented fields and mean request latency. The initial acceptance target is at
+least 95% matched checks and zero filled fields where the expected value is
+unknown. Correctly empty fields do not inflate the accuracy score. Alternative item names
+are listed explicitly in the fixture. Inspect mismatches before changing aliases
+or prompts. A malformed response does not count as correctly declining a case.
+These synthetic cases are a starting benchmark, not evidence of real-world
+accuracy; add consented representative descriptions before rollout.
+
+Compare model token charges using current regional input/output prices and the
+invocations' usage in AWS. Input includes the extraction instructions as well as
+the description; output is capped at 512 tokens. Choose the cheapest model that
+meets the quality target. No training, vector database or search service is needed.
 
 ## AWS deployment (not enabled by this PR)
 

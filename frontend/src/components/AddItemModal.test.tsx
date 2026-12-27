@@ -3,8 +3,9 @@ import AddItemModal from './AddItemModal';
 import { getNlpAvailability, parseItemDescription } from '../api/nlpApi';
 
 jest.mock('../api/nlpApi');
+let mockOrg = 'CAB';
 jest.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { currentOrg: 'CAB', isOSIAdmin: false } }),
+  useAuth: () => ({ user: { currentOrg: mockOrg, isOSIAdmin: false } }),
 }));
 
 const availability = getNlpAvailability as jest.MockedFunction<typeof getNlpAvailability>;
@@ -12,11 +13,33 @@ const parse = parseItemDescription as jest.MockedFunction<typeof parseItemDescri
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockOrg = 'CAB';
   availability.mockResolvedValue(true);
   parse.mockResolvedValue({
     name: 'Folding chairs', category: 'Furniture', location: 'CAB closet', quantity: 12,
     lastUsed: null, shared: true, missingRequiredFields: [],
   });
+});
+
+test('changing organization cancels inference and discards stale suggestions', async () => {
+  let resolveDraft!: (draft: Awaited<ReturnType<typeof parseItemDescription>>) => void;
+  parse.mockReturnValue(new Promise((resolve) => { resolveDraft = resolve; }));
+  const props = { nextId: 1, onSave: jest.fn(), onClose: jest.fn() };
+  const { rerender } = render(<AddItemModal {...props} />);
+  fireEvent.change(screen.getByLabelText('Describe your item'), { target: { value: '12 chairs' } });
+  const fill = screen.getByRole('button', { name: 'Fill with AI' });
+  await waitFor(() => expect(fill).toBeEnabled());
+  fireEvent.click(fill);
+  const signal = parse.mock.calls[0][2];
+  mockOrg = 'UGBC';
+  rerender(<AddItemModal {...props} />);
+  expect(signal.aborted).toBe(true);
+  resolveDraft({ name: 'Old organization chairs', category: 'Furniture', location: null,
+    quantity: 12, lastUsed: null, shared: null, missingRequiredFields: ['location'] });
+  await waitFor(() => expect(fill).toBeEnabled());
+  expect(screen.queryByText('Review suggestions')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Item Name *')).toHaveValue('');
+  expect(props.onSave).not.toHaveBeenCalled();
 });
 
 test('AI suggestions require review and never save automatically', async () => {
